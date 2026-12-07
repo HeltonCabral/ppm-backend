@@ -188,6 +188,26 @@ public class DemandAccessService {
         }
     }
 
+    public static final String DELETE_FORBIDDEN_MESSAGE = "Não tem permissão para eliminar demandas.";
+
+    /**
+     * Eliminar exige a transação {@code eliminar_demandas}, mesmo com o filtro por direção desligado.
+     * 404 se não pode ver a demanda (com o filtro ligado), 403 sem a transação.
+     */
+    public void requireDelete(UUID demandId) {
+        UserAccess access = userAccess.current();
+        if (filterEnabled()) {
+            Demand demand = load(demandId);
+            if (!canView(demand, participatingDirectionCodes(demandId), access)) {
+                throw notFound(demandId);
+            }
+        }
+        if (!access.canDeleteDemands()) {
+            throw new DomainException(HttpStatus.FORBIDDEN, "DEMAND_DELETE_FORBIDDEN", DELETE_FORBIDDEN_MESSAGE,
+                    Map.of("id", demandId.toString()));
+        }
+    }
+
     private Demand load(UUID demandId) {
         return demands.findByIdAndDeletedAtIsNull(demandId).orElseThrow(() -> notFound(demandId));
     }

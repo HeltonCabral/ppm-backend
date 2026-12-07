@@ -31,7 +31,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** Only a demand that is a draft in every planning cycle can be deleted. */
+/** A demand is deleted in any state, unless it already became a project or programme. */
 class DemandDeleteDraftTest {
 
     private final DemandRepository demands = mock(DemandRepository.class);
@@ -72,24 +72,29 @@ class DemandDeleteDraftTest {
     }
 
     @Test
-    void demandPastDraftIsRefused() {
-        when(planningCycles.findAllByDemand_IdOrderByCycleEntryAtDesc(id))
-                .thenReturn(List.of(cycle(DemandPlanningStatus.IN_ANALYSIS)));
+    void demandInAnyStateIsDeletedAndLeavesItsCycles() {
+        DemandPlanningCycle prioritized = cycle(DemandPlanningStatus.PRIORITIZED);
+        DemandPlanningCycle inPlan = cycle(DemandPlanningStatus.IN_PLAN);
+        when(planningCycles.findAllByDemand_IdOrderByCycleEntryAtDesc(id)).thenReturn(List.of(prioritized, inPlan));
 
-        assertThatThrownBy(() -> service.delete(id, "u1"))
-                .isInstanceOf(DomainException.class)
-                .hasMessageContaining("Draft");
-        assertThat(demand.getDeletedAt()).isNull();
-        verify(planningCycleService, never()).transitionStatus(any(), any(), any(), any());
+        service.delete(id, "u1");
+
+        assertThat(demand.getDeletedAt()).isNotNull();
+        verify(planningCycleService).transitionStatus(eq(prioritized), eq(DemandPlanningStatus.BACKLOG), anyString(), eq("u1"));
+        verify(planningCycleService).transitionStatus(eq(inPlan), eq(DemandPlanningStatus.BACKLOG), anyString(), eq("u1"));
     }
 
     @Test
-    void draftInOnePlanButNotInAnotherIsRefused() {
-        when(planningCycles.findAllByDemand_IdOrderByCycleEntryAtDesc(id))
-                .thenReturn(List.of(cycle(DemandPlanningStatus.DRAFT), cycle(DemandPlanningStatus.IN_PLAN)));
+    void demandConvertedToProjectIsRefused() {
+        DemandPlanningCycle converted = cycle(DemandPlanningStatus.IN_PLAN);
+        converted.setConvertedProject(new cvt.cv.ppmbackend.entity.Project());
+        when(planningCycles.findAllByDemand_IdOrderByCycleEntryAtDesc(id)).thenReturn(List.of(converted));
 
-        assertThatThrownBy(() -> service.delete(id, "u1")).isInstanceOf(DomainException.class);
+        assertThatThrownBy(() -> service.delete(id, "u1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("convertida");
         assertThat(demand.getDeletedAt()).isNull();
+        verify(planningCycleService, never()).transitionStatus(any(), any(), any(), any());
     }
 
     private DemandPlanningCycle cycle(DemandPlanningStatus status) {

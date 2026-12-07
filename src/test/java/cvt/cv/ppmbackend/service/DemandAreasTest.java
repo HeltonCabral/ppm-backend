@@ -222,6 +222,58 @@ class DemandAreasTest {
         assertThat(savedDirections).hasSize(1);
     }
 
+    /* A carried-over demand keeps its execution fields; one that is not carried over has none. */
+    @Test
+    void carriedOverDemandKeepsExecutionFields() throws Exception {
+        Create req = withCarryOver(baseCreate(null, List.of()), true, java.time.LocalDate.of(2026, 2, 1), "in_progress", " Ana Silva ");
+
+        DemandResponse response = service.create(req, "helton");
+
+        assertThat(response.carriedOver()).isTrue();
+        assertThat(response.actualStartDate()).isEqualTo(java.time.LocalDate.of(2026, 2, 1));
+        assertThat(response.carryOverStatus()).isEqualTo("IN_PROGRESS");
+        assertThat(response.projectManagerName()).isEqualTo("Ana Silva");
+    }
+
+    @Test
+    void notCarriedOverDropsExecutionFields() throws Exception {
+        Create req = withCarryOver(baseCreate(null, List.of()), false, java.time.LocalDate.of(2026, 2, 1), "BACKLOG", "Ana");
+
+        DemandResponse response = service.create(req, "helton");
+
+        assertThat(response.carriedOver()).isFalse();
+        assertThat(response.actualStartDate()).isNull();
+        assertThat(response.carryOverStatus()).isNull();
+        assertThat(response.projectManagerName()).isNull();
+    }
+
+    @Test
+    void rejectsUnknownCarryOverStatus() throws Exception {
+        Create req = withCarryOver(baseCreate(null, List.of()), true, null, "PARADO", null);
+
+        assertThatThrownBy(() -> service.create(req, "helton"))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("PARADO");
+    }
+
+    /** The same request with the last four (carry-over) components replaced. */
+    private static Create withCarryOver(Create base, Boolean carried, java.time.LocalDate start, String status, String manager)
+            throws Exception {
+        var components = Create.class.getRecordComponents();
+        Object[] args = new Object[components.length];
+        Class<?>[] types = new Class<?>[components.length];
+        for (int i = 0; i < components.length; i++) {
+            args[i] = components[i].getAccessor().invoke(base);
+            types[i] = components[i].getType();
+        }
+        int n = components.length;
+        args[n - 4] = carried;
+        args[n - 3] = start;
+        args[n - 2] = status;
+        args[n - 1] = manager;
+        return Create.class.getDeclaredConstructor(types).newInstance(args);
+    }
+
     @Test
     void rejectsTwoResponsibleInSameDirection() {
         Create req = baseCreate(List.of(
@@ -288,6 +340,6 @@ class DemandAreasTest {
                 "Problema", "Resultado esperado", null,
                 "HIGH", null, null, null, null, null, null, null,
                 null, participatingDirections, null, null,
-                areas, null, null, null, null, null, null);
+                areas, null, null, null, null, null, null, null, null, null, null);
     }
 }

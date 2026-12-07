@@ -166,9 +166,12 @@ public class DemandComplexityService {
         demand.setDependenciesCount(dependenciesCount);
         demand.setComplexityScore(complexityScore);
         demand.setComplexity(level.getLevel());
+        demand.setComplexityDurationMonths(level.getEstimatedDurationMonths());
         demand.setEstimatedDurationMonths(level.getEstimatedDurationMonths());
         /* A requested start (Ex.: from the import sheet) wins over desired date − estimated duration. */
         demand.setPlannedStartDate(demand.resolvePlannedStartDate(level.getEstimatedDurationMonths()));
+        /* With a requested start the duration is the window from it to the desired date. */
+        demand.syncSchedule();
         demand.setUpdatedBy(actor == null || actor.isBlank() ? "system" : actor.trim());
         Demand saved = demands.save(demand);
         /*

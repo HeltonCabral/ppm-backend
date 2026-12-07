@@ -75,6 +75,27 @@ class DemandAccessServiceTest {
         verifyNoInteractions(userAccess, demands);
     }
 
+    // Eliminar: só com eliminar_demandas, mesmo com a flag desligada; editar não chega.
+    @Test
+    void deleteNeedsTheDeleteTransaction() {
+        as("cvt00983", Set.of(UserAccess.EDIT_ALL), "DSI");
+        assertThatThrownBy(() -> service.requireDelete(dsiDemandId))
+                .isInstanceOfSatisfying(DomainException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.FORBIDDEN));
+
+        as("cvt00983", Set.of(UserAccess.VIEW_DIRECTION, UserAccess.DELETE_DEMANDS), "DSI");
+        assertThatCode(() -> service.requireDelete(dsiDemandId)).doesNotThrowAnyException();
+        // Não vê a demanda DOM: 404, como nas outras operações.
+        assertThatThrownBy(() -> service.requireDelete(domDemandId))
+                .isInstanceOfSatisfying(DomainException.class,
+                        e -> assertThat(e.getStatus()).isEqualTo(HttpStatus.NOT_FOUND));
+
+        properties.getDirectionFilter().setEnabled(false);
+        assertThatCode(() -> service.requireDelete(domDemandId)).doesNotThrowAnyException();
+        as("cvt00983", Set.of(), "DSI");
+        assertThatThrownBy(() -> service.requireDelete(domDemandId)).isInstanceOf(DomainException.class);
+    }
+
     // 2. Ver por direção: vê as DSI e as que criou; não vê as DOM (404).
     @Test
     void viewDirectionSeesOwnDirectionAndOwnDemandsOnly() {

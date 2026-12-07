@@ -8,7 +8,8 @@ import java.util.UUID;
 public record SupplierCreateRequest(
         @NotBlank @Size(max = 150) String name,
         @NotBlank @Size(max = 100) String country,
-        @NotNull @PositiveOrZero BigDecimal ratePerHour,
-        @NotNull RateUnit rateUnit,
+        /* Optional: a supplier without a rate is costed by value only. */
+        @PositiveOrZero BigDecimal ratePerHour,
+        RateUnit rateUnit,
         UUID currencyId) {
 }

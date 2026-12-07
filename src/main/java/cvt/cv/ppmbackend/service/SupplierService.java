@@ -24,7 +24,9 @@ public class SupplierService extends AbstractCrudService<Supplier, SupplierCreat
         e.setName(r.name());
         e.setCountry(r.country());
         e.setRatePerHour(r.ratePerHour());
-        e.setRateUnit(r.rateUnit());
+        /* The rate is optional; a rate given without its unit is per hour. */
+        e.setRateUnit(r.rateUnit() != null ? r.rateUnit()
+                : r.ratePerHour() != null ? cvt.cv.ppmbackend.enums.RateUnit.HOURLY : null);
         
         e.setCurrency(r.currencyId() == null ? null : currencies.findById(r.currencyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Moeda não encontrada: " + r.currencyId())));

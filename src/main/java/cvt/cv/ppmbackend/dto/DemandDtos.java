@@ -112,7 +112,15 @@ public final class DemandDtos {
                         /** Data de início indicada: passa a ser o início previsto. Ausente no PATCH: mantém-se. */
                         LocalDate requestedStartDate,
                         /** De onde transitou (ano/plano anterior). Ausente no PATCH: mantém-se; vazio: limpa. */
-                        @Size(max = 120) String carriedOverFrom) {
+                        @Size(max = 120) String carriedOverFrom,
+                        /** Transitou de ano anterior. Ausente no PATCH: mantém-se. Falso limpa os campos abaixo. */
+                        Boolean carriedOver,
+                        /** Data de início real (transitada). Ausente no PATCH: mantém-se; limpar com clear. */
+                        LocalDate actualStartDate,
+                        /** NOT_STARTED, IN_PROGRESS, SUSPENDED ou BACKLOG. Ausente: mantém-se; vazio: limpa. */
+                        @Size(max = 30) String carryOverStatus,
+                        /** Gestor do projeto (texto). Ausente: mantém-se; vazio: limpa. */
+                        @Size(max = 150) String projectManagerName) {
         }
 
         /**
@@ -182,7 +190,15 @@ public final class DemandDtos {
                         /** Data de início indicada: passa a ser o início previsto. Ausente no PATCH: mantém-se. */
                         LocalDate requestedStartDate,
                         /** De onde transitou (ano/plano anterior). Ausente no PATCH: mantém-se; vazio: limpa. */
-                        @Size(max = 120) String carriedOverFrom) {
+                        @Size(max = 120) String carriedOverFrom,
+                        /** Transitou de ano anterior. Ausente no PATCH: mantém-se. Falso limpa os campos abaixo. */
+                        Boolean carriedOver,
+                        /** Data de início real (transitada). Ausente no PATCH: mantém-se; limpar com clear. */
+                        LocalDate actualStartDate,
+                        /** NOT_STARTED, IN_PROGRESS, SUSPENDED ou BACKLOG. Ausente: mantém-se; vazio: limpa. */
+                        @Size(max = 30) String carryOverStatus,
+                        /** Gestor do projeto (texto). Ausente: mantém-se; vazio: limpa. */
+                        @Size(max = 150) String projectManagerName) {
         }
 
         public record Patch(
@@ -229,7 +245,7 @@ public final class DemandDtos {
                         JsonNode customPlanning,
                         /** Presente: substitui o objeto inteiro; ausente: mantém-se (ou limpa-se se o Tipo mudar). */
                         JsonNode typeFields,
-                        /** Campos a limpar (null não chega: o PATCH ignora nulls). Aceites: estimatedBudget, budgetLineId, requestedStartDate. */
+                        /** Campos a limpar (null não chega: o PATCH ignora nulls). Aceites: estimatedBudget, budgetLineId, requestedStartDate, actualStartDate. */
                         List<String> clear,
                         /** Envolve uma entidade externa (fornecedor por definir). Ausente: mantém-se. */
                         Boolean externalParticipation,
@@ -238,7 +254,15 @@ public final class DemandDtos {
                         /** Data de início indicada: passa a ser o início previsto. Ausente no PATCH: mantém-se. */
                         LocalDate requestedStartDate,
                         /** De onde transitou (ano/plano anterior). Ausente no PATCH: mantém-se; vazio: limpa. */
-                        @Size(max = 120) String carriedOverFrom) {
+                        @Size(max = 120) String carriedOverFrom,
+                        /** Transitou de ano anterior. Ausente no PATCH: mantém-se. Falso limpa os campos abaixo. */
+                        Boolean carriedOver,
+                        /** Data de início real (transitada). Ausente no PATCH: mantém-se; limpar com clear. */
+                        LocalDate actualStartDate,
+                        /** NOT_STARTED, IN_PROGRESS, SUSPENDED ou BACKLOG. Ausente: mantém-se; vazio: limpa. */
+                        @Size(max = 30) String carryOverStatus,
+                        /** Gestor do projeto (texto). Ausente: mantém-se; vazio: limpa. */
+                        @Size(max = 150) String projectManagerName) {
         }
 
         public record AssignCommitteeRequest(@NotNull UUID committeeId) {
@@ -407,7 +431,11 @@ public final class DemandDtos {
                         boolean externalParticipation,
                         String externalParticipationNotes,
                         LocalDate requestedStartDate,
-                        String carriedOverFrom) {
+                        String carriedOverFrom,
+                        Boolean carriedOver,
+                        LocalDate actualStartDate,
+                        String carryOverStatus,
+                        String projectManagerName) {
         }
 
         /** O que o utilizador atual pode fazer com a demanda (regra de acesso por direção). */

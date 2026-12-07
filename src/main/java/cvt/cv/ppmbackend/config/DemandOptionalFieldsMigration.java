@@ -15,6 +15,9 @@ import java.sql.Connection;
  * deixaram de ser obrigatórios na criação (uma demanda importada do Excel não os traz), e o
  * ddl-auto=update nunca remove um NOT NULL que já criou. Idempotente; uma falha não impede o arranque.
  * O mesmo, para aplicar à mão: {@code db/2026-10-16-demand-optional-context.sql}.
+ *
+ * <p>Também {@code suppliers.rate_per_hour} e {@code suppliers.rate_unit}: a taxa de um fornecedor
+ * deixou de ser obrigatória ({@code db/2026-11-27-supplier-optional-rate.sql}).
  */
 @Component
 public class DemandOptionalFieldsMigration implements ApplicationRunner {
@@ -39,6 +42,8 @@ public class DemandOptionalFieldsMigration implements ApplicationRunner {
             JdbcTemplate jdbc = new JdbcTemplate(dataSource);
             jdbc.execute("ALTER TABLE IF EXISTS demands ALTER COLUMN problem_statement DROP NOT NULL");
             jdbc.execute("ALTER TABLE IF EXISTS demands ALTER COLUMN desired_outcome DROP NOT NULL");
+            jdbc.execute("ALTER TABLE IF EXISTS suppliers ALTER COLUMN rate_per_hour DROP NOT NULL");
+            jdbc.execute("ALTER TABLE IF EXISTS suppliers ALTER COLUMN rate_unit DROP NOT NULL");
         } catch (Exception e) {
             log.warn("Não foi possível tornar opcionais problem_statement e desired_outcome em demands: {}", e.getMessage());
         }

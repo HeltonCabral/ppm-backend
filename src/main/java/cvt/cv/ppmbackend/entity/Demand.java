@@ -160,8 +160,19 @@ public class Demand extends BaseEntity {
     @Column(length = 20)
     private DemandComplexity complexity;
 
+    /**
+     * Duração real da demanda: com data de início indicada, os meses dessa data até à data
+     * objetivo; sem ela, a duração do nível de complexidade.
+     */
     @Column(name = "estimated_duration_months")
     private Integer estimatedDurationMonths;
+
+    /**
+     * Duração sugerida pelo nível de complexidade. Guardada à parte para que, ao retirar a data
+     * de início indicada, o início previsto volte a ser data objetivo − esta duração.
+     */
+    @Column(name = "complexity_duration_months")
+    private Integer complexityDurationMonths;
 
     @Column(name = "planned_start_date")
     private LocalDate plannedStartDate;
@@ -180,6 +191,23 @@ public class Demand extends BaseEntity {
      */
     @Column(name = "carried_over_from", length = 120)
     private String carriedOverFrom;
+
+    /** A demanda transitou de um ano/plano anterior. Os campos abaixo só se aplicam quando sim. */
+    @Column(name = "carried_over")
+    private Boolean carriedOver;
+
+    /** Quando começou de facto (transitada). */
+    @Column(name = "actual_start_date")
+    private LocalDate actualStartDate;
+
+    /** Onde está a demanda transitada (não iniciada, em curso, suspensa, backlog). */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "carry_over_status", length = 30)
+    private cvt.cv.ppmbackend.enums.CarryOverStatus carryOverStatus;
+
+    /** Gestor do projeto da demanda transitada (texto livre). */
+    @Column(name = "project_manager_name", length = 150)
+    private String projectManagerName;
 
     @OneToMany(mappedBy = "demand", cascade = CascadeType.ALL, orphanRemoval = true)
     @JsonIgnore
@@ -270,12 +298,55 @@ public class Demand extends BaseEntity {
         return desiredDate == null || estimatedDurationMonths == null ? null : desiredDate.minusMonths(estimatedDurationMonths);
     }
 
+    /**
+     * A duração do nível de complexidade. Demandas calculadas antes de existir
+     * complexity_duration_months guardavam-na em estimated_duration_months.
+     */
+    public Integer levelDurationMonths() {
+        return complexityDurationMonths != null ? complexityDurationMonths : estimatedDurationMonths;
+    }
+
+    /**
+     * Mantém o início previsto e a duração coerentes com as datas: a data indicada é o início
+     * previsto e, com complexidade calculada, a duração é a janela até à data objetivo.
+     */
+    public void syncSchedule() {
+        if (complexity == null) {
+            complexityDurationMonths = null;
+        } else if (complexityDurationMonths == null) {
+            complexityDurationMonths = estimatedDurationMonths;
+        }
+        if (requestedStartDate != null) {
+            plannedStartDate = requestedStartDate;
+        }
+        if (complexity != null) {
+            Integer window = requestedStartDate == null ? null : monthsUntil(requestedStartDate, desiredDate);
+            estimatedDurationMonths = window != null ? window : complexityDurationMonths;
+        }
+    }
+
+    /**
+     * Meses de {@code start} a {@code end}, arredondados para cima: o menor n para o qual
+     * end − n meses não é depois de start (mínimo 1). Nulo sem datas ou com end ≤ start.
+     */
+    public static Integer monthsUntil(LocalDate start, LocalDate end) {
+        if (start == null || end == null || !end.isAfter(start)) {
+            return null;
+        }
+        long n = Math.max(1, java.time.temporal.ChronoUnit.MONTHS.between(start, end));
+        while (end.minusMonths(n).isAfter(start)) {
+            n++;
+        }
+        while (n > 1 && !end.minusMonths(n - 1).isAfter(start)) {
+            n--;
+        }
+        return Math.toIntExact(n);
+    }
+
     /* Nenhum recálculo (complexidade, dependências, data objetivo) se sobrepõe à data indicada. */
     @PrePersist
     @PreUpdate
     void keepRequestedStartDate() {
-        if (requestedStartDate != null) {
-            plannedStartDate = requestedStartDate;
-        }
+        syncSchedule();
     }
 }

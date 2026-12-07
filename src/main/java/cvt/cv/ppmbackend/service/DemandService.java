@@ -277,6 +277,10 @@ public class DemandService {
                 source.getExternalParticipation(),
                 source.getExternalParticipationNotes(),
                 source.getRequestedStartDate(),
+                null,
+                null,
+                null,
+                null,
                 null);
     }
 
@@ -356,6 +360,7 @@ public class DemandService {
             if (req.clear().contains("estimatedBudget")) d.setEstimatedBudget(null);
             if (req.clear().contains("budgetLineId")) d.setBudgetLine(null);
             if (req.clear().contains("requestedStartDate")) d.setRequestedStartDate(null);
+            if (req.clear().contains("actualStartDate")) d.setActualStartDate(null);
         }
         applyTypeFields(d, previousTypeId, req.typeFields());
         handleScoreRelevantChanges(d, previousScoreInputs);
@@ -411,15 +416,18 @@ public class DemandService {
     public void delete(UUID id, String actorId) {
         Demand d = entity(id);
         List<DemandPlanningCycle> cycles = planningCycles.findAllByDemand_IdOrderByCycleEntryAtDesc(id);
-        if (cycles.stream().anyMatch(c -> c.getStatus() != DRAFT))
-            throw domain(HttpStatus.CONFLICT, "DEMAND_NOT_DRAFT", "Só é possível eliminar demandas em Draft",
+        /* Uma demanda que já deu um projeto ou programa fica: o projeto continua a apontar para ela. */
+        if (cycles.stream().anyMatch(c -> c.getConvertedProject() != null || c.getConvertedProgram() != null))
+            throw domain(HttpStatus.CONFLICT, "DEMAND_CONVERTED", "Não é possível eliminar uma demanda já convertida em projeto ou programa",
                     Map.of("id", id.toString()));
+        String currentStatus = cycles.isEmpty() ? null : cycles.get(0).getStatus().name();
+        /* Qualquer estado: os ciclos ainda ativos vão para backlog, para saírem do comité, da priorização e do plano. */
         for (DemandPlanningCycle cycle : cycles) {
-            planningCycleService.transitionStatus(cycle, BACKLOG, "Demanda eliminada em Draft", actorId);
+            planningCycleService.transitionStatus(cycle, BACKLOG, "Demanda eliminada", actorId);
         }
         d.setDeletedAt(Instant.now());
         d.setUpdatedBy(actor(actorId));
-        historyService.log(d, "ARCHIVED", DRAFT.name(), BACKLOG.name(), "Demanda eliminada em Draft",
+        historyService.log(d, "ARCHIVED", currentStatus, BACKLOG.name(), "Demanda eliminada",
                 actor(actorId), actor(actorId), Map.of());
     }
 
@@ -1006,6 +1014,7 @@ public class DemandService {
         }
         d.setRequestedStartDate(req.requestedStartDate());
         d.setCarriedOverFrom(hasText(req.carriedOverFrom()) ? req.carriedOverFrom().trim() : null);
+        applyCarryOver(d, req.carriedOver(), req.actualStartDate(), req.carryOverStatus(), req.projectManagerName());
         if (req.externalParticipation() != null) d.setExternalParticipation(req.externalParticipation());
         if (req.externalParticipationNotes() != null) {
             d.setExternalParticipationNotes(hasText(req.externalParticipationNotes()) ? req.externalParticipationNotes().trim() : null);
@@ -1097,7 +1106,11 @@ public class DemandService {
                 Boolean.TRUE.equals(d.getExternalParticipation()),
                 d.getExternalParticipationNotes(),
                 d.getRequestedStartDate(),
-                d.getCarriedOverFrom());
+                d.getCarriedOverFrom(),
+                Boolean.TRUE.equals(d.getCarriedOver()) || hasText(d.getCarriedOverFrom()),
+                d.getActualStartDate(),
+                d.getCarryOverStatus() == null ? null : d.getCarryOverStatus().name(),
+                d.getProjectManagerName());
     }
 
     private SupplierSummary mapSupplier(Supplier supplier) {
@@ -1193,6 +1206,35 @@ public class DemandService {
         Sort.Direction direction = parts.length > 1 && parts[1].trim().equalsIgnoreCase("asc")
                 ? Sort.Direction.ASC : Sort.Direction.DESC;
         return Sort.by(direction, field).and(Sort.by(Sort.Direction.ASC, "id"));
+    }
+
+    /**
+     * Demanda transitada: os campos de execução (início real, estado, gestor) só existem quando
+     * transitou. Uma demanda que deixa de ser transitada perde-os. {@code carriedOver} nulo
+     * (PATCH sem o campo) já chega aqui resolvido com o valor atual.
+     */
+    private void applyCarryOver(Demand d, Boolean carriedOver, LocalDate actualStartDate, String status, String manager) {
+        boolean carried = Boolean.TRUE.equals(carriedOver);
+        d.setCarriedOver(carriedOver == null ? null : carried);
+        if (!carried) {
+            d.setActualStartDate(null);
+            d.setCarryOverStatus(null);
+            d.setProjectManagerName(null);
+            return;
+        }
+        d.setActualStartDate(actualStartDate);
+        d.setCarryOverStatus(parseCarryOverStatus(status));
+        d.setProjectManagerName(hasText(manager) ? manager.trim() : null);
+    }
+
+    static cvt.cv.ppmbackend.enums.CarryOverStatus parseCarryOverStatus(String value) {
+        if (!hasText(value)) return null;
+        try {
+            return cvt.cv.ppmbackend.enums.CarryOverStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("Estado da demanda transitada inválido: " + value
+                    + " (aceites: NOT_STARTED, IN_PROGRESS, SUSPENDED, BACKLOG)");
+        }
     }
 
     /** Código com que a folha de importação indica uma entidade externa nas direções participantes. */
@@ -1442,6 +1484,7 @@ public class DemandService {
         demand.setComplexityScore(null);
         demand.setComplexity(null);
         demand.setEstimatedDurationMonths(null);
+        demand.setComplexityDurationMonths(null);
         /* Without a duration only the requested start (if any) is still known. */
         demand.setPlannedStartDate(demand.getRequestedStartDate());
     }
@@ -1454,9 +1497,12 @@ public class DemandService {
             LocalDate previousRequestedStart) {
         boolean requestedChanged = !Objects.equals(previousRequestedStart, demand.getRequestedStartDate());
         boolean desiredChanged = !Objects.equals(previousDesiredDate, demand.getDesiredDate());
-        if (requestedChanged || (desiredChanged && demand.getEstimatedDurationMonths() != null)) {
-            demand.setPlannedStartDate(demand.resolvePlannedStartDate(demand.getEstimatedDurationMonths()));
+        Integer levelMonths = demand.getComplexity() == null ? null : demand.levelDurationMonths();
+        if (requestedChanged || (desiredChanged && levelMonths != null)) {
+            demand.setPlannedStartDate(demand.resolvePlannedStartDate(levelMonths));
         }
+        /* The duration follows the new window (or goes back to the complexity's). */
+        demand.syncSchedule();
     }
 
     private record ComplexityRelevantState(
@@ -1546,7 +1592,12 @@ public class DemandService {
                 p.externalParticipation(),
                 p.externalParticipationNotes(),
                 p.requestedStartDate() != null ? p.requestedStartDate() : d.getRequestedStartDate(),
-                p.carriedOverFrom() != null ? p.carriedOverFrom() : d.getCarriedOverFrom());
+                p.carriedOverFrom() != null ? p.carriedOverFrom() : d.getCarriedOverFrom(),
+                p.carriedOver() != null ? p.carriedOver() : d.getCarriedOver(),
+                p.actualStartDate() != null ? p.actualStartDate() : d.getActualStartDate(),
+                p.carryOverStatus() != null ? p.carryOverStatus()
+                        : d.getCarryOverStatus() == null ? null : d.getCarryOverStatus().name(),
+                p.projectManagerName() != null ? p.projectManagerName() : d.getProjectManagerName());
     }
 
     private Create toCreate(Update u) {
@@ -1556,7 +1607,8 @@ public class DemandService {
                 u.desiredDate(), u.mandatoryDeadline(), u.notes(), u.risksIdentified(),
                 u.dependenciesIdentified(), u.dependenciesCount(),
                 null, u.participatingDirections(), u.profileRequirements(), u.successCriteria(), u.areas(), null, null,
-                u.externalParticipation(), u.externalParticipationNotes(), u.requestedStartDate(), u.carriedOverFrom());
+                u.externalParticipation(), u.externalParticipationNotes(), u.requestedStartDate(), u.carriedOverFrom(),
+                u.carriedOver(), u.actualStartDate(), u.carryOverStatus(), u.projectManagerName());
     }
 
     private void validateDates(LocalDate start, LocalDate end) {

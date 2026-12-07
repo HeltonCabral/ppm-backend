@@ -245,7 +245,7 @@ public class DemandController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID id, @RequestHeader(value = "X-User-Id", required = false) String user) {
-        access.requireEdit(id);
+        access.requireDelete(id);
         demands.delete(id, actor(user));
     }
 
