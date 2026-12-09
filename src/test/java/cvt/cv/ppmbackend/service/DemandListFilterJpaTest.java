@@ -67,6 +67,8 @@ class DemandListFilterJpaTest {
         dem1.setImportCode("DMK-2027-001");
         dem4.setImportCode("dsi-2027-004");
         dem2.setCarriedOverFrom("Transitada de 2026 (DEM-000045)");
+        dem3.setCarriedOver(true);
+        dem4.setCarriedOverFrom("  ");
         /* DCM only takes part; DSI is also a participant of a demand it is responsible for. */
         participant(dem2, "DCM", DirectionParticipationType.INTERVENIENT);
         participant(dem3, "dcm", DirectionParticipationType.IMPLEMANTATION);
@@ -108,6 +110,20 @@ class DemandListFilterJpaTest {
         assertThat(service.list(0, 50, null, "dem-000045", null, null, null, null, null, null, null, null,
                         null, null, null, null, null, null, null, null, null, null, null, null, null, null, null)
                 .items()).extracting(DemandResponse::code).containsExactly("DEM-2");
+    }
+
+    /* Transitadas: o campo a Sim ou, nas antigas, o texto «Transitada de» preenchido (não só espaços). */
+    @Test
+    void carriedOverFilter() {
+        assertThat(carriedOver(true)).containsExactlyInAnyOrder("DEM-2", "DEM-3");
+        assertThat(carriedOver(false)).containsExactlyInAnyOrder("DEM-1", "DEM-4");
+    }
+
+    private List<String> carriedOver(Boolean value) {
+        return service.list(0, 50, null, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                        value, null)
+                .items().stream().map(DemandResponse::code).toList();
     }
 
     @Test

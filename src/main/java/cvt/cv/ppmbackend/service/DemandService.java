@@ -681,7 +681,7 @@ public class DemandService {
         return list(page, size, sort, search, status, type, origin, urgency, nature, committeeId, scoreMin, scoreMax,
                 strategicPlanId, operationalPlanId, strategicPillarId, strategicObjectiveId, programId, requester,
                 businessArea, directionCode, null, null, areaCode, domainCode, participatingArea, importCode,
-                createdFrom, createdTo, createdBy);
+                createdFrom, createdTo, null, createdBy);
     }
 
     /**
@@ -696,7 +696,26 @@ public class DemandService {
             String requester, String businessArea, List<String> directionCode, List<String> responsibleDirectionCode,
             List<String> participatingDirectionCode, List<String> areaCode, List<String> domainCode,
             List<String> participatingArea, List<String> importCode, LocalDate createdFrom, LocalDate createdTo,
-            String createdBy) {
+            Boolean carriedOver, String createdBy) {
+        return list(page, size, sort, search, status, type, origin, urgency, nature, committeeId, scoreMin, scoreMax,
+                strategicPlanId, operationalPlanId, strategicPillarId, strategicObjectiveId, programId, requester,
+                businessArea, directionCode, responsibleDirectionCode, participatingDirectionCode, areaCode, domainCode,
+                participatingArea, null, importCode, createdFrom, createdTo, carriedOver, createdBy);
+    }
+
+    /**
+     * involvedArea ("DIR/AREA", ou só "AREA" para qualquer direção): a área é a dona da demanda
+     * ou participa nela (interveniente da direção dona, ou área de uma direção participante).
+     */
+    @Transactional
+    public PagedDemandsResponse list(int page, int size, String sort, String search, List<DemandPlanningStatus> status,
+            List<String> type, String origin, String urgency, List<DemandNature> nature,
+            UUID committeeId, BigDecimal scoreMin, BigDecimal scoreMax, UUID strategicPlanId,
+            UUID operationalPlanId, UUID strategicPillarId, UUID strategicObjectiveId, UUID programId,
+            String requester, String businessArea, List<String> directionCode, List<String> responsibleDirectionCode,
+            List<String> participatingDirectionCode, List<String> areaCode, List<String> domainCode,
+            List<String> participatingArea, List<String> involvedArea, List<String> importCode,
+            LocalDate createdFrom, LocalDate createdTo, Boolean carriedOver, String createdBy) {
         if (scoreMin != null && scoreMax != null && scoreMin.compareTo(scoreMax) > 0) {
             throw new BadRequestException("scoreMin não pode ser maior que scoreMax");
         }
@@ -763,6 +782,25 @@ public class DemandService {
             spec = spec.and((r, q, cb) -> cb.or(participatingAreas.stream()
                     .map(key -> involvesParticipatingArea(r, q, cb, key))
                     .toArray(jakarta.persistence.criteria.Predicate[]::new)));
+        List<String> involvedAreas = upperCodes(involvedArea);
+        if (!involvedAreas.isEmpty())
+            spec = spec.and((r, q, cb) -> cb.or(involvedAreas.stream()
+                    .map(key -> cb.or(ownsArea(r, cb, key), involvesParticipatingArea(r, q, cb, key)))
+                    .toArray(jakarta.persistence.criteria.Predicate[]::new)));
+        /*
+         * Transitada de um ano anterior: o campo «Demanda transitada» a Sim, ou (demandas anteriores a
+         * esse campo) o texto «Transitada de» preenchido. Não = nenhum dos dois.
+         */
+        if (carriedOver != null) {
+            /* Escrito nos dois sentidos, sem NOT: com colunas nulas, NOT (NULL OR …) é NULL e escondia demandas. */
+            Specification<Demand> isCarriedOver = (r, q, cb) -> cb.or(
+                    cb.isTrue(r.get("carriedOver")),
+                    cb.and(cb.isNotNull(r.get("carriedOverFrom")), cb.notEqual(cb.trim(r.get("carriedOverFrom")), "")));
+            Specification<Demand> isNotCarriedOver = (r, q, cb) -> cb.and(
+                    cb.or(cb.isNull(r.get("carriedOver")), cb.isFalse(r.get("carriedOver"))),
+                    cb.or(cb.isNull(r.get("carriedOverFrom")), cb.equal(cb.trim(r.get("carriedOverFrom")), "")));
+            spec = spec.and(carriedOver ? isCarriedOver : isNotCarriedOver);
+        }
         if (createdFrom != null) {
             Instant from = createdFrom.atStartOfDay(java.time.ZoneOffset.UTC).toInstant();
             spec = spec.and((r, q, cb) -> cb.greaterThanOrEqualTo(r.get("createdAt"), from));
@@ -819,6 +857,16 @@ public class DemandService {
      *  - any area of a participating direction ({@link DemandParticipatingDirectionArea}).
      * The demand's own responsible area is not a participating one: that is the areaCode filter.
      */
+    /** The demand's own area is this one ("DIR/AREA", or "AREA" under any direction). */
+    static jakarta.persistence.criteria.Predicate ownsArea(
+            jakarta.persistence.criteria.Root<Demand> demand, jakarta.persistence.criteria.CriteriaBuilder cb, String key) {
+        int slash = key.indexOf('/');
+        String direction = slash >= 0 ? key.substring(0, slash).trim() : "";
+        String area = (slash >= 0 ? key.substring(slash + 1) : key).trim();
+        var sameArea = cb.equal(cb.upper(demand.get("areaCode")), area);
+        return direction.isEmpty() ? sameArea : cb.and(sameArea, cb.equal(cb.upper(demand.get("directionCode")), direction));
+    }
+
     static jakarta.persistence.criteria.Predicate involvesParticipatingArea(
             jakarta.persistence.criteria.Root<Demand> demand, jakarta.persistence.criteria.CriteriaQuery<?> query,
             jakarta.persistence.criteria.CriteriaBuilder cb, String key) {

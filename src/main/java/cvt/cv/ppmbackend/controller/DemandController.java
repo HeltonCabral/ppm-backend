@@ -105,16 +105,20 @@ public class DemandController {
              * directions. The demand's own responsible area does not count (that is areaCode).
              */
             @RequestParam(required = false) List<String> participatingArea,
+            /* "DIR/AREA" (or "AREA"): the demand's own area, or an area taking part in it. */
+            @RequestParam(required = false) List<String> involvedArea,
             /* The code a demand had in the Excel import sheet, several values. */
             @RequestParam(required = false) List<String> importCode,
             @RequestParam(required = false) LocalDate createdFrom,
             @RequestParam(required = false) LocalDate createdTo,
+            /* true = transitadas de um ano anterior; false = as outras; ausente = todas. */
+            @RequestParam(required = false) Boolean carriedOver,
             @RequestHeader(value = "X-User-Id", required = false) String user) {
         return demands.list(page, size, sort, search, status, type, origin, urgency, nature,
                 committeeId, scoreMin, scoreMax,
                 strategicPlanId, operationalPlanId, strategicPillarId, strategicObjectiveId, programId,
                 requester, businessArea, directionCode, responsibleDirectionCode, participatingDirectionCode,
-                areaCode, domainCode, participatingArea, importCode, createdFrom, createdTo,
+                areaCode, domainCode, participatingArea, involvedArea, importCode, createdFrom, createdTo, carriedOver,
                 actor(user));
     }
 

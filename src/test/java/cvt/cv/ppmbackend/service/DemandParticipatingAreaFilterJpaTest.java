@@ -131,10 +131,36 @@ class DemandParticipatingAreaFilterJpaTest {
         assertThat(directionCodes(List.of("DSI"), null, null)).containsExactlyInAnyOrder("DEM-A", "DEM-C", "DEM-D");
     }
 
+    @Test
+    void involvedAreaMatchesTheOwnAreaAndTheParticipatingOnes() {
+        /* GDS is DEM-A's and DEM-D's own area under DSI, and DSI lists it as a participant in DEM-C. */
+        assertThat(involvedCodes("DSI/GDS")).containsExactlyInAnyOrder("DEM-A", "DEM-C", "DEM-D");
+        assertThat(involvedCodes("dsi/isi")).containsExactly("DEM-A");
+        assertThat(involvedCodes("DFR/CTB", "DCM/MKT")).containsExactly("DEM-B");
+    }
+
+    @Test
+    void involvedAreaWithoutDirection() {
+        assertThat(involvedCodes("GDS")).containsExactlyInAnyOrder("DEM-A", "DEM-C", "DEM-D");
+        assertThat(involvedCodes("CTB")).containsExactly("DEM-B");
+    }
+
+    @Test
+    void involvedAreaRespectsTheDirection() {
+        assertThat(involvedCodes("DEI/GDS")).isEmpty();
+    }
+
+    private List<String> involvedCodes(String... areas) {
+        return service.list(0, 50, null, null, null, null, null, null, null, null, null, null,
+                        null, null, null, null, null, null, null, null, null, null, null, null,
+                        null, List.of(areas), null, null, null, null, null)
+                .items().stream().map(DemandResponse::code).toList();
+    }
+
     private List<String> directionCodes(List<String> any, List<String> responsible, List<String> participating) {
         return service.list(0, 50, null, null, null, null, null, null, null, null, null, null,
                         null, null, null, null, null, null, null, any, responsible, participating, null, null,
-                        null, null, null, null, null)
+                        null, null, null, null, null, null)
                 .items().stream().map(DemandResponse::code).toList();
     }
 
